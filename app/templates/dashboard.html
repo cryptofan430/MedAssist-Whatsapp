@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MedAssist — Fila de Mensagens</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #1a2332;
+      --border: #2d3a4f;
+      --text: #e7ecf3;
+      --muted: #8b9cb3;
+      --accent: #3b82f6;
+      --critical: #ef4444;
+      --high: #f97316;
+      --medium: #eab308;
+      --low: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    header {
+      padding: 1.5rem 2rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    header h1 { font-size: 1.4rem; font-weight: 600; }
+    header p { color: var(--muted); font-size: 0.9rem; margin-top: 0.25rem; }
+    main { max-width: 1100px; margin: 0 auto; padding: 1.5rem 2rem 3rem; }
+    .empty {
+      text-align: center;
+      padding: 4rem 2rem;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-bottom: 1rem;
+    }
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      align-items: center;
+      margin-bottom: 0.75rem;
+    }
+    .badge {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .badge.critical { background: #7f1d1d; color: #fecaca; }
+    .badge.high { background: #7c2d12; color: #fed7aa; }
+    .badge.medium { background: #713f12; color: #fef08a; }
+    .badge.low { background: #14532d; color: #bbf7d0; }
+    .badge.role { background: #1e3a5f; color: #93c5fd; }
+    .sender { font-weight: 600; }
+    .meta { color: var(--muted); font-size: 0.85rem; }
+    .body-text {
+      background: var(--bg);
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      margin: 0.75rem 0;
+      white-space: pre-wrap;
+    }
+    .summary { color: var(--muted); font-size: 0.9rem; margin-bottom: 0.5rem; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.35rem; }
+    textarea {
+      width: 100%;
+      min-height: 90px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 0.75rem;
+      font-family: inherit;
+      font-size: 0.95rem;
+      resize: vertical;
+    }
+    .actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 0.55rem 1rem;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    .btn-approve { background: var(--accent); color: white; }
+    .btn-reject { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+    .btn-approve:hover { filter: brightness(1.1); }
+    .btn-reject:hover { color: var(--text); }
+    .score { font-size: 0.8rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>MedAssist WhatsApp</h1>
+    <p>Fila de mensagens pendentes — revise e aprove respostas sugeridas pela IA</p>
+  </header>
+  <main>
+    {% if not messages %}
+    <div class="empty">Nenhuma mensagem pendente no momento.</div>
+    {% endif %}
+
+    {% for msg in messages %}
+    <article class="card" id="msg-{{ msg.id }}">
+      <div class="card-header">
+        <span class="sender">{{ msg.sender_name or msg.sender_phone }}</span>
+        <span class="badge role">{{ role_labels.get(msg.interlocutor_role, msg.interlocutor_role) }}</span>
+        <span class="badge {{ msg.urgency }}">{{ urgency_labels.get(msg.urgency, msg.urgency) }}</span>
+        <span class="score">Prioridade: {{ "%.0f"|format(msg.priority_score) }}</span>
+        <span class="meta">{{ msg.received_at.strftime("%d/%m/%Y %H:%M") if msg.received_at else "" }}</span>
+      </div>
+      <p class="summary">{{ msg.summary }} · {{ msg.intent }}</p>
+      <div class="body-text">{{ msg.body }}</div>
+      <label for="reply-{{ msg.id }}">Resposta sugerida (edite se necessário)</label>
+      <textarea id="reply-{{ msg.id }}">{{ msg.suggested_reply }}</textarea>
+      <div class="actions">
+        <button class="btn-approve" onclick="approve({{ msg.id }})">Aprovar e enviar</button>
+        <button class="btn-reject" onclick="rejectMsg({{ msg.id }})">Descartar</button>
+      </div>
+    </article>
+    {% endfor %}
+  </main>
+  <script>
+    async function approve(id) {
+      const reply = document.getElementById('reply-' + id).value;
+      const res = await fetch('/api/messages/' + id + '/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reply })
+      });
+      if (res.ok) document.getElementById('msg-' + id).remove();
+      else alert('Erro ao enviar: ' + (await res.text()));
+    }
+    async function rejectMsg(id) {
+      const res = await fetch('/api/messages/' + id + '/reject', { method: 'POST' });
+      if (res.ok) document.getElementById('msg-' + id).remove();
+    }
+  </script>
+</body>
+</html>
